@@ -1,0 +1,7 @@
+node_modules/
+# the vendor's original apps (proprietary binaries, kept locally for reference only)
+old apps/
+# agent worktrees
+.claude/worktrees/
+# screenshots taken while testing
+screenshots/

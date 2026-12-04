@@ -1,0 +1,10 @@
+{
+  "name": "chocolate-editor",
+  "private": true,
+  "type": "module",
+  "description": "Dev tooling only. The app itself has no build step: serve the folder as is.",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "start": "node tools/serve.mjs"
+  }
+}

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chocolate Editor</title>
+<meta name="description" content="Unofficial browser editor for the M-vave Chocolate MIDI footswitch. Works over USB, nothing to install.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <img src="icon.svg" alt="" width="34" height="34">
+    <div><h1>Chocolate Editor</h1><span id="status">Not connected</span></div>
+  </div>
+  <div class="bar when-on">
+    <label class="check" title="Write every change to the footswitch as you make it"><input type="checkbox" id="auto">Write as I edit</label>
+    <button id="revert">Undo changes</button>
+    <button id="apply" class="primary">Device is up to date</button>
+    <button id="backup" title="Save all settings to a file">Backup</button>
+    <button id="restore" title="Load settings from a backup file">Restore</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </div>
+</header>
+
+<main>
+  <section class="card hero when-off">
+    <h2>Set up your M-vave Chocolate from the browser</h2>
+    <p>Plug the footswitch into this computer with a USB cable, switch it on, then connect. The browser asks for permission to use MIDI devices: that is how the settings travel.</p>
+    <p class="actions">
+      <button id="connect" class="primary big">Connect over USB</button>
+      <button id="demo" class="big">Try with a demo device</button>
+    </p>
+    <p id="nomidi" class="warn" hidden>This browser has no Web MIDI. Use Chrome, Edge or Opera (computer or Android). The demo still works.</p>
+    <ul class="points">
+      <li>Every mode and setting of the vendor's apps, on one page.</li>
+      <li>Backup and restore the whole footswitch as a file.</li>
+      <li>Copy a switch to another, reorder and duplicate messages, raw MIDI bytes, live MIDI monitor.</li>
+      <li>Nothing is installed or uploaded: the page talks to the footswitch directly.</li>
+    </ul>
+  </section>
+
+  <div id="editors"></div>
+
+  <section class="card when-on">
+    <div class="bankhead"><h2>MIDI monitor</h2><span class="when">what the footswitch sends over USB, newest first</span><button id="clear">Clear</button></div>
+    <p id="logEmpty" class="explain">Press a switch to see its messages here. Keyboard and touch modes send no MIDI.</p>
+    <ul id="log"></ul>
+  </section>
+</main>
+
+<footer>
+  Unofficial, not affiliated with M-vave / Cuvave. Use at your own risk; make a backup first.
+  <a href="https://github.com/fauconnier-n/chocolate-editor">Source and protocol notes</a>
+</footer>
+<div id="toast" role="status"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
