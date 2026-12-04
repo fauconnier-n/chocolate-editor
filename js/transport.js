@@ -77,8 +77,9 @@ export async function connectMidi(onMidi, onLost) {
       if (d[d.length - 1] === 0xf7) { const msg = Uint8Array.from(buf); buf = []; target?.receive(msg); }
     } else if (d[0] < 0xf8) onMidi(d);
   };
-  for (const i of inputs) i.addEventListener('midimessage', onMessage);
-  const release = () => { for (const i of inputs) i.removeEventListener('midimessage', onMessage); };
+  // the property (not addEventListener) is what reliably opens an input port in every browser
+  for (const i of inputs) { i.onmidimessage = onMessage; await i.open().catch(() => {}); }
+  const release = () => { for (const i of inputs) i.onmidimessage = null; };
   for (const out of outputs) {
     const dev = new Device({ send: (m) => out.send(m), close: release, label: out.name || 'MIDI' });
     target = dev;

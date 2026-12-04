@@ -1,9 +1,14 @@
 // @ts-check
 import * as P from './protocol.js';
 import { connectMidi, connectDemo } from './transport.js';
-import { MODES, TRIGGERS, MSG_TYPES, SIMPLE_SWITCH, SIMPLE_PEDAL, KEYS, ccName, noteName, describeMidi } from './data.js';
+import {
+  MODES, MODE_GROUPS, TRIGGERS, MSG_TYPES, RECIPES, RAW_SNIPPETS, SIMPLE_SWITCH, SIMPLE_PEDAL, KEYS, CC_OPTIONS,
+  ccName, noteName, describeMidi, describeBytes,
+} from './data.js';
 
 const SW = ['A', 'B', 'C', 'D'];
+const PEDAL = 4;
+const SNAPSHOT = 'lastSettings';
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
 /** @type {{dev: import('./transport.js').Device|null, base: Uint8Array|null, cfg: any, sw: number, busy: boolean}} */
@@ -19,7 +24,7 @@ function h(tag, props = {}, ...kids) {
     else if (v === true) e.setAttribute(k, '');
     else if (v !== false && v != null) e.setAttribute(k, v);
   }
-  e.append(...kids.flat().filter((k) => k != null && k !== false));
+  e.append(...kids.flat(3).filter((k) => k != null && k !== false));
   return e;
 }
 const select = (options, value, onchange, props = {}) => {
@@ -36,7 +41,7 @@ const number = (value, min, max, onchange, props = {}) => {
   return /** @type {HTMLInputElement} */ (i);
 };
 const field = (label, control, hint) => h('label', { class: 'field' }, h('span', { class: 'lbl' }, label), control, hint && h('small', {}, hint));
-const channelSelect = (value, onchange) => select(Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]), value, onchange, { class: 'narrow' });
+const channelSelect = (value, onchange) => select(Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]), value, onchange, { class: 'narrow', 'aria-label': 'MIDI channel' });
 
 function toast(msg, kind = '') {
   const t = $('toast');
@@ -50,12 +55,13 @@ toast.timer = 0;
 // ---------- state ----------
 const pendingWrites = () => (S.base && S.cfg ? P.diffRanges(S.base, P.serializeConfig(S.cfg, S.base)) : []);
 const autoApply = () => /** @type {HTMLInputElement} */ ($('auto')).checked;
+const isBlank = (mem) => mem.every((b) => b === 0);
 let applyTimer = 0;
 
 /** Call after any edit. `structural` re-renders the editors (rows added, mode changed …). */
 function changed(structural = false) {
   if (structural) render();
-  else refreshBar();
+  else { refreshBar(); refreshSummaries(); }
   if (autoApply()) { clearTimeout(applyTimer); applyTimer = setTimeout(apply, 350); }
 }
 
@@ -63,10 +69,15 @@ function refreshBar() {
   const n = pendingWrites().reduce((s, r) => s + r.data.length, 0);
   $('apply').toggleAttribute('disabled', !n || S.busy);
   $('revert').toggleAttribute('disabled', !n || S.busy);
-  $('apply').textContent = n ? `Write to device (${n} byte${n > 1 ? 's' : ''})` : 'Device is up to date';
+  $('apply').textContent = n ? 'Save to footswitch' : 'Saved';
   document.body.classList.toggle('dirty', n > 0);
   const raw = /** @type {HTMLDetailsElement|null} */ (document.getElementById('raw'));
   if (raw?.open) /** @type {HTMLElement} */ (raw.querySelector('pre')).textContent = rawText();
+}
+
+/** Keep a copy of the last good settings in this browser, to offer them back if the device loses them. */
+function snapshot() {
+  if (S.base && !isBlank(S.base) && !S.dev?.io.demo) localStorage.setItem(SNAPSHOT, JSON.stringify({ at: Date.now(), raw: P.hex(S.base) }));
 }
 
 async function apply() {
@@ -80,13 +91,15 @@ async function apply() {
     for (const w of writes) await S.dev.write(w.addr, w.data);
     const now = await S.dev.readAll();
     S.base = now;
-    if (P.diffRanges(now, target).length) throw new Error('The device kept different values than the ones written.');
-    toast('Saved to the footswitch', 'ok');
+    if (P.diffRanges(now, target).length) throw new Error('The footswitch kept different values than the ones sent.');
+    snapshot();
+    if (!autoApply()) toast('Saved to the footswitch', 'ok');
   } catch (e) {
     toast(String(e.message || e), 'err');
   } finally {
     S.busy = false;
     refreshBar();
+    if (pendingWrites().length && autoApply()) changed();
   }
 }
 
@@ -101,6 +114,7 @@ async function connect(demo) {
     }
     S.base = await S.dev.readAll();
     S.cfg = P.parseConfig(S.base);
+    snapshot();
     render();
   } catch (e) {
     toast(String(e.message || e), 'err');
@@ -126,153 +140,254 @@ async function restore(file) {
     // through memory and back: clamps every value and drops anything unexpected
     S.cfg = P.parseConfig(P.serializeConfig(data.config, S.base));
     changed(true);
-    toast(autoApply() ? 'Backup loaded' : 'Backup loaded. Review it, then write it to the device.', 'ok');
+    toast('Backup loaded', 'ok');
   } catch (e) {
     toast('Could not load the file: ' + (e.message || e), 'err');
   }
 }
 
+// ---------- describing what a switch does ----------
+const rawOf = (sw, key) => sw[key === 'a' ? 'sysexA' : 'sysexB'] ?? [];
+const isRaw = (msgs) => msgs[0]?.type === P.TYPE.SYSEX;
+function describeMsg(m) {
+  switch (m.type) {
+    case P.TYPE.PC: return `Preset ${m.d1}`;
+    case P.TYPE.CC: return `CC ${m.d1} = ${m.d2}`;
+    case P.TYPE.NOTE_ON: return `Note ${noteName(m.d1)} on`;
+    case P.TYPE.NOTE_OFF: return `Note ${noteName(m.d1)} off`;
+    default: return '?';
+  }
+}
+function describeSlot(sw, key) {
+  const msgs = sw[key];
+  if (!msgs.length) return 'nothing';
+  if (isRaw(msgs)) { const d = describeBytes(rawOf(sw, key)); return d.length ? d.map((t) => t.split(',')[0]).join(' + ') : 'nothing'; }
+  return msgs.length > 2 ? `${describeMsg(msgs[0])} + ${msgs.length - 1} more` : msgs.map(describeMsg).join(' + ');
+}
+function switchSummary(sw) {
+  const t = TRIGGERS.find((x) => x.id === sw.trigger);
+  if (!t) return 'Unknown behaviour';
+  return t.slots.map((s) => (s.short ? s.short + ': ' : '') + describeSlot(sw, s.key)).join('  ·  ');
+}
+const pedalSummary = (p) => (p.a.length ? p.a.map((m) => `CC ${m.type}`).join(', ') : 'nothing');
+function refreshSummaries() {
+  document.querySelectorAll('[data-sum]').forEach((e) => {
+    const i = Number(/** @type {HTMLElement} */ (e).dataset.sum);
+    e.textContent = i === PEDAL ? pedalSummary(S.cfg.pedal) : switchSummary(S.cfg.switches[i]);
+  });
+}
+
 // ---------- MIDI monitor ----------
 function logMidi(d) {
   const log = $('log');
-  log.prepend(h('li', {}, h('code', {}, P.hex(d)), ' ', describeMidi(d)));
-  while (log.children.length > 60) log.lastChild?.remove();
+  log.prepend(h('li', {}, h('span', {}, describeMidi(d)), h('code', {}, P.hex(d))));
+  while (log.children.length > 40) log.lastChild?.remove();
   $('logEmpty').hidden = true;
+  log.firstElementChild?.animate([{ background: '#f2b84b55' }, { background: 'transparent' }], 600);
 }
 
-// ---------- editors ----------
-function globalCard() {
+// ---------- step 1: what the footswitch is ----------
+function modeCard() {
   const c = S.cfg;
-  const mode = MODES.find((m) => m.id === c.mode);
-  return h('section', { class: 'card' },
-    h('h2', {}, 'Footswitch'),
-    h('div', { class: 'row' },
-      field('Mode', select(MODES.map((m) => [m.id, m.name]), c.mode, (v) => { c.mode = v; changed(true); })),
-      field('MIDI channel', channelSelect(c.channel, (v) => { c.channel = v; changed(); }), 'Used by the program change and custom control modes.'),
-      field('TRS jack', select([[0, 'Expression pedal input'], [1, 'TRS MIDI output']], c.trs, (v) => { c.trs = v; changed(true); }))),
-    h('p', { class: 'explain' }, mode ? mode.text : 'This mode is not known to the app.'),
-    mode?.fixed && h('div', { class: 'pedal' }, mode.fixed.map((t, i) => h('div', { class: 'sw fixed' }, h('b', {}, SW[i]), h('span', {}, t)))));
+  const known = MODES.some((m) => m.id === c.mode);
+  const cur = /** @type {any} */ (MODES.find((m) => m.id === c.mode));
+  return h('details', { class: 'card', id: 'modes', open: !known },
+    h('summary', {}, h('h2', {}, h('span', { class: 'step' }, '1'), 'The footswitch is:'), h('b', { class: 'cur' }, cur?.name ?? `mode ${c.mode}`), h('span', { class: 'tag change' }, 'Change')),
+    MODE_GROUPS.map((g) => h('div', { class: 'group' }, h('span', { class: 'lbl' }, g.title),
+      h('div', { class: 'modes' }, g.ids.map((id) => {
+        const m = /** @type {any} */ (MODES.find((x) => x.id === id));
+        return h('button', { class: 'mode' + (c.mode === id ? ' sel' : ''), 'aria-pressed': String(c.mode === id), title: `CubeSuite calls it “${m.vendor}”`, onclick: () => { c.mode = id; changed(true); } },
+          h('b', {}, m.name), h('small', {}, m.text));
+      })))),
+    !known && h('p', { class: 'warn' }, `The footswitch is in mode ${c.mode}, which this app does not know. Pick one to change it.`));
 }
 
-function section(id, title, inUse, note, body) {
-  return h('details', { class: 'card', id, open: inUse },
-    h('summary', {}, h('h2', {}, title), inUse ? h('span', { class: 'tag on' }, 'in use') : h('span', { class: 'tag' }, note)),
-    body);
-}
+// ---------- step 2: the editor of the chosen mode ----------
+const tiles = (make) => h('div', { class: 'pedal' }, SW.map((n, i) => h('div', { class: 'sw' }, h('b', {}, n), make(i))));
+const channelField = (hint) => field('MIDI channel', channelSelect(S.cfg.channel, (v) => { S.cfg.channel = v; changed(); }), hint);
 
-function simpleCard() {
+function fixedEditor(mode) {
+  return [tiles((i) => h('span', {}, mode.fixed[i])), h('p', { class: 'explain' }, 'Nothing to set in this mode. For other keys choose “Keys you choose”.')];
+}
+function programEditor(mode) {
+  return [h('p', { class: 'explain' }, mode.text), mode.id !== 6 && h('div', { class: 'row' }, channelField('The channel these messages are sent on.'))];
+}
+function simpleEditor() {
   const c = S.cfg;
   const opts = (list) => list.map((n, i) => [i, n]);
-  return section('simple', 'Custom control', c.mode === 7, 'used in Custom control mode', [
-    h('div', { class: 'pedal' }, SW.map((n, i) => h('div', { class: 'sw' },
-      h('b', {}, n),
-      select(opts(SIMPLE_SWITCH), c.simple[i].fn, (v) => { c.simple[i].fn = v; changed(); }),
+  return [
+    tiles((i) => [
+      select(opts(SIMPLE_SWITCH), c.simple[i].fn, (v) => { c.simple[i].fn = v; changed(); }, { 'aria-label': `Switch ${SW[i]} sends` }),
       h('label', { class: 'check' },
         h('input', { type: 'checkbox', checked: c.simple[i].toggle === 1, onchange: (e) => { c.simple[i].toggle = e.target.checked ? 1 : 0; changed(); } }),
-        'Latch (press on, press off)')))),
-    h('div', { class: 'row' }, field('Expression pedal sends', select(opts(SIMPLE_PEDAL), c.simple[4].fn, (v) => { c.simple[4].fn = v; changed(); }))),
-  ]);
+        'Stays on until pressed again'),
+    ]),
+    h('div', { class: 'row' },
+      channelField('All four switches send on this channel.'),
+      c.trs === 0 && field('Expression pedal sends', select(opts(SIMPLE_PEDAL), c.simple[4].fn, (v) => { c.simple[4].fn = v; changed(); }))),
+    h('p', { class: 'explain' }, 'Need a different value, several messages, or something on release? Use “Custom MIDI” instead.'),
+  ];
 }
-
-function summary(msgs, sysex) {
-  if (!msgs.length) return '—';
-  if (msgs[0].type === P.TYPE.SYSEX) return `raw ${sysex.length} bytes`;
-  const one = (m) => ['PC ' + m.d1, `CC ${m.d1}=${m.d2}`, noteName(m.d1), noteName(m.d1) + ' off'][m.type] ?? '?';
-  return msgs.length > 2 ? `${one(msgs[0])} +${msgs.length - 1}` : msgs.map(one).join(', ');
+function keysEditor() {
+  const c = S.cfg;
+  return [tiles((i) => select(KEYS.map((k, v) => [v, k]), c.keys[i], (v) => { c.keys[i] = v; changed(); }, { 'aria-label': `Switch ${SW[i]} types` })),
+    h('p', { class: 'explain' }, 'The footswitch only knows these 34 keys: letters, arrows, page up / down, space, enter. No modifiers or shortcuts.')];
 }
 
 function messageRow(msgs, i) {
   const m = msgs[i];
-  const t = MSG_TYPES.find((x) => x.id === m.type);
-  const d1 = number(m.d1, 0, 127, (v) => { m.d1 = v; hint.textContent = d1Hint(); changed(); });
-  const d1Hint = () => (m.type === 1 ? ccName(m.d1).split(' · ')[1] || '' : m.type >= 2 ? noteName(m.d1) : '');
-  const hint = h('small', {}, d1Hint());
+  const note = () => h('small', {}, noteName(m.d1));
+  const hint = m.type >= P.TYPE.NOTE_ON ? note() : null;
+  const d1 = m.type === P.TYPE.CC
+    ? select(CC_OPTIONS, m.d1, (v) => { m.d1 = v; changed(); }, { class: 'cc', 'aria-label': 'Controller' })
+    : number(m.d1, 0, 127, (v) => { m.d1 = v; if (hint) hint.textContent = noteName(v); changed(); });
   const move = (by) => { const j = i + by; if (j < 0 || j >= msgs.length) return; [msgs[i], msgs[j]] = [msgs[j], msgs[i]]; changed(true); };
   return h('li', { class: 'msg' },
-    h('span', { class: 'idx' }, String(i + 1)),
-    select(MSG_TYPES.map((x) => [x.id, x.name]), m.type, (v) => { m.type = v; changed(true); }, { 'aria-label': 'Type' }),
-    h('label', {}, 'Ch', channelSelect(m.ch, (v) => { m.ch = v; changed(); })),
-    h('label', {}, t?.d1 ?? 'Data 1', d1, hint),
-    t?.d2 !== null && h('label', {}, t?.d2 ?? 'Data 2', number(m.d2, 0, 127, (v) => { m.d2 = v; changed(); })),
+    h('span', { class: 'idx' }, msgs.length > 1 ? String(i + 1) : 'Send'),
+    select(MSG_TYPES.map((x) => [x.id, x.name]), m.type, (v) => { m.type = v; changed(true); }, { 'aria-label': 'Kind of message' }),
+    m.type === P.TYPE.PC && h('label', {}, 'number', d1),
+    m.type === P.TYPE.CC && [d1, h('label', {}, 'value', number(m.d2, 0, 127, (v) => { m.d2 = v; changed(); }))],
+    m.type >= P.TYPE.NOTE_ON && [h('label', {}, 'note', d1, hint), h('label', {}, 'velocity', number(m.d2, 0, 127, (v) => { m.d2 = v; changed(); }))],
+    h('label', {}, 'channel', channelSelect(m.ch, (v) => { m.ch = v; changed(); })),
     h('span', { class: 'tools' },
-      h('button', { class: 'icon', title: 'Move up', disabled: i === 0, onclick: () => move(-1) }, '↑'),
-      h('button', { class: 'icon', title: 'Move down', disabled: i === msgs.length - 1, onclick: () => move(1) }, '↓'),
-      h('button', { class: 'icon', title: 'Duplicate', disabled: msgs.length >= P.MSG_SLOTS, onclick: () => { msgs.splice(i + 1, 0, { ...m }); changed(true); } }, '⧉'),
+      msgs.length > 1 && [
+        h('button', { class: 'icon', title: 'Move up', disabled: i === 0, onclick: () => move(-1) }, '↑'),
+        h('button', { class: 'icon', title: 'Move down', disabled: i === msgs.length - 1, onclick: () => move(1) }, '↓')],
       h('button', { class: 'icon del', title: 'Remove', onclick: () => { msgs.splice(i, 1); changed(true); } }, '✕')));
 }
 
-function bankEditor(sw, key, label) {
-  const msgs = sw[key];
+function rawEditor(sw, key) {
   const sxKey = key === 'a' ? 'sysexA' : 'sysexB';
-  const raw = msgs[0]?.type === P.TYPE.SYSEX;
+  const info = h('div', { class: 'decoded' });
+  const show = () => {
+    const d = describeBytes(sw[sxKey]);
+    info.replaceChildren(h('b', {}, d.length ? 'Sends: ' : 'Sends nothing yet.'), d.join('  →  '), h('small', {}, `  ${sw[sxKey].length} / ${P.SYSEX_MAX} bytes`));
+  };
+  const set = (bytes) => { sw[sxKey] = bytes.slice(0, P.SYSEX_MAX); ta.value = P.hex(sw[sxKey]); show(); changed(); };
+  const ta = /** @type {HTMLTextAreaElement} */ (h('textarea', {
+    rows: 2, spellcheck: 'false', placeholder: 'For example  FA  or  E0 00 40', 'aria-label': 'Bytes in hexadecimal',
+    oninput: () => { sw[sxKey] = P.parseHex(ta.value).slice(0, P.SYSEX_MAX); show(); changed(); },
+    onblur: () => { ta.value = P.hex(sw[sxKey]); },
+  }, P.hex(sw[sxKey])));
+  show();
+  return h('div', { class: 'raw' },
+    h('p', { class: 'explain' }, 'For everything the list cannot do: the footswitch sends these bytes exactly as written. Pick a ready-made one or type hexadecimal.'),
+    h('div', { class: 'chips' }, RAW_SNIPPETS.map((s) => h('button', { class: 'chip', onclick: () => set([...sw[sxKey], ...(s.ch ? [s.bytes[0] | S.cfg.channel, ...s.bytes.slice(1)] : s.bytes)]) }, '+ ' + s.name)),
+      h('button', { class: 'chip', onclick: () => set([]) }, 'Clear')),
+    ta, info);
+}
+
+function slotEditor(sw, slot) {
+  const key = slot.key;
+  const msgs = sw[key];
+  const raw = isRaw(msgs);
   const setRaw = (on) => {
     sw[key] = on ? [{ ch: 0, type: P.TYPE.SYSEX, d1: 0, d2: 0 }] : [];
-    if (!on) sw[sxKey] = [];
+    sw[key === 'a' ? 'sysexA' : 'sysexB'] = [];
     changed(true);
   };
-  let body;
-  if (raw) {
-    const count = h('small', {}, `${sw[sxKey].length} / ${P.SYSEX_MAX} bytes`);
-    const ta = h('textarea', {
-      rows: 3, spellcheck: 'false', placeholder: 'F0 7E 7F 06 01 F7',
-      oninput: () => { sw[sxKey] = P.parseHex(ta.value).slice(0, P.SYSEX_MAX); count.textContent = `${sw[sxKey].length} / ${P.SYSEX_MAX} bytes`; changed(); },
-      onblur: () => { ta.value = P.hex(sw[sxKey]); },
-    }, P.hex(sw[sxKey]));
-    body = h('div', { class: 'raw' }, ta, count, h('small', {}, 'Hex bytes, sent exactly as typed. A bank holds either one raw message or a list of ordinary ones.'));
-  } else {
-    body = [
+  const add = () => { msgs.push({ ...(msgs.at(-1) ?? { ch: S.cfg.channel, type: P.TYPE.CC, d1: 20, d2: 127 }) }); changed(true); };
+  return h('div', { class: 'slot' },
+    h('div', { class: 'slothead' }, h('h3', {}, slot.when),
+      h('div', { class: 'seg' },
+        h('button', { class: raw ? '' : 'sel', onclick: () => raw && setRaw(false) }, 'Messages'),
+        h('button', { class: raw ? 'sel' : '', title: 'Pitch bend, start / stop, SysEx …', onclick: () => !raw && setRaw(true) }, 'Custom bytes'))),
+    raw ? rawEditor(sw, key) : [
       h('ol', { class: 'msgs' }, msgs.map((_, i) => messageRow(msgs, i)), !msgs.length && h('li', { class: 'none' }, 'Sends nothing.')),
-      h('button', { disabled: msgs.length >= P.MSG_SLOTS, onclick: () => { msgs.push({ ...(msgs.at(-1) ?? { ch: S.cfg.channel, type: 1, d1: 0, d2: 127 }) }); changed(true); } }, `+ Add message (${msgs.length}/${P.MSG_SLOTS})`),
-    ];
-  }
-  return h('div', { class: 'bank' },
-    h('div', { class: 'bankhead' }, h('h3', {}, `Bank ${key.toUpperCase()}`), h('span', { class: 'when' }, label),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: raw, onchange: (e) => setRaw(e.target.checked) }), 'Raw bytes / SysEx')),
-    body);
+      h('button', { disabled: msgs.length >= P.MSG_SLOTS, onclick: add }, msgs.length ? `+ Then also send… (${msgs.length} of ${P.MSG_SLOTS})` : '+ Send a message'),
+    ]);
 }
 
-function advancedCard() {
+function switchEditor(i) {
   const c = S.cfg;
-  const sw = c.switches[S.sw];
+  const sw = c.switches[i];
   const trig = TRIGGERS.find((t) => t.id === sw.trigger);
-  return section('advanced', 'Advanced custom', c.mode === 9, 'used in Advanced custom mode', [
-    h('div', { class: 'pedal' }, c.switches.map((s, i) => h('button', { class: 'sw pick' + (i === S.sw ? ' sel' : ''), onclick: () => { S.sw = i; render(); } },
-      h('b', {}, SW[i]), h('span', {}, TRIGGERS.find((t) => t.id === s.trigger)?.name ?? '?'),
-      h('small', {}, summary(s.a, s.sysexA) + (TRIGGERS.find((t) => t.id === s.trigger)?.b ? '  /  ' + summary(s.b, s.sysexB) : ''))))),
-    h('div', { class: 'row' },
-      field(`Switch ${SW[S.sw]} trigger`, select(TRIGGERS.map((t) => [t.id, t.name]), sw.trigger, (v) => { sw.trigger = v; changed(true); }), trig?.text),
-      h('div', { class: 'field copy' }, h('span', { class: 'lbl' }, 'Whole switch'),
-        h('div', {},
-          h('button', { onclick: () => { clipboard = structuredClone(sw); render(); toast(`Switch ${SW[S.sw]} copied`, 'ok'); } }, 'Copy'),
-          h('button', { disabled: !clipboard, onclick: () => { c.switches[S.sw] = structuredClone(clipboard); changed(true); } }, 'Paste')))),
-    bankEditor(sw, 'a', trig?.a ?? ''),
-    trig?.b ? bankEditor(sw, 'b', trig.b) : (sw.b.length > 0 && h('p', { class: 'explain' }, `Bank B holds ${sw.b.length} message(s) that this trigger never sends. They are kept.`)),
-  ]);
+  const unused = trig && !trig.slots.some((s) => s.key === 'b') && sw.b.length > 0;
+  return [
+    h('div', { class: 'row spread' },
+      h('h3', { class: 'big' }, `Switch ${SW[i]}`),
+      h('div', { class: 'row tight' },
+        select([[-1, 'Start from a recipe…'], ...RECIPES.map((r, n) => [n, r.name])], -1, (n) => { if (n >= 0) { c.switches[i] = RECIPES[n].make(c.channel); changed(true); } }, { 'aria-label': 'Recipes' }),
+        h('button', { onclick: () => { clipboard = structuredClone(sw); render(); toast(`Switch ${SW[i]} copied`, 'ok'); } }, 'Copy'),
+        h('button', { disabled: !clipboard, onclick: () => { c.switches[i] = structuredClone(clipboard); changed(true); } }, 'Paste'))),
+    h('div', { class: 'behaviours', role: 'radiogroup', 'aria-label': 'How the switch reacts' },
+      TRIGGERS.map((t) => h('button', { class: 'behaviour' + (t.id === sw.trigger ? ' sel' : ''), role: 'radio', 'aria-checked': String(t.id === sw.trigger), onclick: () => { sw.trigger = t.id; changed(true); } },
+        h('b', {}, t.name), h('small', {}, t.text))),
+      !trig && h('p', { class: 'warn' }, `Unknown behaviour ${sw.trigger}: pick one.`)),
+    trig?.slots.map((s) => slotEditor(sw, s)),
+    unused && h('p', { class: 'explain' }, `A second set of ${sw.b.length} message(s) is stored but this behaviour never sends it. `,
+      h('button', { class: 'chip', onclick: () => { sw.b = []; sw.sysexB = []; changed(true); } }, 'Delete it')),
+  ];
 }
 
-function pedalCard() {
+function pedalEditor() {
   const c = S.cfg;
+  if (c.trs !== 0) {
+    return [h('p', { class: 'explain' }, 'The jack on the side is set to MIDI output, so no pedal can be read. '),
+      h('button', { onclick: () => { c.trs = 0; changed(true); } }, 'Use the jack for an expression pedal')];
+  }
   const msgs = c.pedal.a;
   const row = (m, i) => h('li', { class: 'msg' },
-    h('span', { class: 'idx' }, String(i + 1)),
-    h('label', {}, 'Ch', channelSelect(m.ch, (v) => { m.ch = v; changed(); })),
-    h('label', {}, 'Controller', select(Array.from({ length: 128 }, (_, n) => [n, ccName(n)]), m.type, (v) => { m.type = v; changed(); })),
-    h('label', {}, 'From', number(m.d1, 0, 127, (v) => { m.d1 = v; changed(); })),
-    h('label', {}, 'To', number(m.d2, 0, 127, (v) => { m.d2 = v; changed(); })),
+    h('span', { class: 'idx' }, 'Move'),
+    select(CC_OPTIONS, m.type, (v) => { m.type = v; changed(); }, { class: 'cc', 'aria-label': 'Controller' }),
+    h('label', {}, 'from', number(m.d1, 0, 127, (v) => { m.d1 = v; changed(); })),
+    h('label', {}, 'to', number(m.d2, 0, 127, (v) => { m.d2 = v; changed(); })),
+    h('label', {}, 'channel', channelSelect(m.ch, (v) => { m.ch = v; changed(); })),
     h('span', { class: 'tools' }, h('button', { class: 'icon del', title: 'Remove', onclick: () => { msgs.splice(i, 1); changed(true); } }, '✕')));
-  return section('pedal', 'Expression pedal', c.mode === 9 && c.trs === 0, c.trs === 0 ? 'used in Advanced custom mode' : 'TRS jack is set to MIDI output', [
-    h('p', { class: 'explain' }, 'A pedal plugged into the TRS jack can drive up to 16 controllers at once, each over its own range. Swap From and To to reverse one.'),
-    h('ol', { class: 'msgs' }, msgs.map(row), !msgs.length && h('li', { class: 'none' }, 'Sends nothing.')),
-    h('button', { disabled: msgs.length >= P.MSG_SLOTS, onclick: () => { msgs.push({ ch: c.channel, type: 11, d1: 0, d2: 127 }); changed(true); } }, `+ Add controller (${msgs.length}/${P.MSG_SLOTS})`),
-  ]);
+  return [
+    h('h3', { class: 'big' }, 'Expression pedal'),
+    h('p', { class: 'explain' }, 'A pedal plugged into the jack can move up to 16 controllers at once, each across its own range. Swap “from” and “to” to make one go backwards.'),
+    h('ol', { class: 'msgs' }, msgs.map(row), !msgs.length && h('li', { class: 'none' }, 'The pedal sends nothing.')),
+    h('button', { disabled: msgs.length >= P.MSG_SLOTS, onclick: () => { msgs.push({ ch: c.channel, type: 11, d1: 0, d2: 127 }); changed(true); } }, `+ Add a controller (${msgs.length} of ${P.MSG_SLOTS})`),
+  ];
 }
 
-function keysCard() {
+function advancedEditor() {
   const c = S.cfg;
-  return section('keys', 'Custom keyboard', c.mode === 10, 'used in Custom keyboard mode', [
-    h('div', { class: 'pedal' }, SW.map((n, i) => h('div', { class: 'sw' }, h('b', {}, n),
-      select(KEYS.map((k, v) => [v, k]), c.keys[i], (v) => { c.keys[i] = v; changed(); })))),
-  ]);
+  const tab = (i, label, sum) => h('button', { class: 'sw pick' + (i === S.sw ? ' sel' : ''), 'aria-pressed': String(i === S.sw), onclick: () => { S.sw = i; render(); } },
+    h('b', {}, label), h('small', { 'data-sum': i }, sum));
+  return [
+    h('p', { class: 'explain' }, 'Pick a switch, choose how it reacts, then say what it sends.'),
+    h('div', { class: 'pedal five' }, c.switches.map((s, i) => tab(i, SW[i], switchSummary(s))), tab(PEDAL, 'Pedal', c.trs === 0 ? pedalSummary(c.pedal) : 'jack is MIDI out')),
+    h('div', { class: 'editor' }, S.sw === PEDAL ? pedalEditor() : switchEditor(S.sw)),
+  ];
+}
+
+function editorCard() {
+  const mode = /** @type {any} */ (MODES.find((m) => m.id === S.cfg.mode));
+  if (!mode) return null;
+  const body = mode.fixed ? fixedEditor(mode) : { advanced: advancedEditor, simple: simpleEditor, keys: keysEditor, program: () => programEditor(mode) }[mode.editor]();
+  return h('section', { class: 'card' }, h('h2', {}, h('span', { class: 'step' }, '2'), mode.editor === 'advanced' ? 'What each switch sends' : mode.name), body);
+}
+
+function settingsCard() {
+  const c = S.cfg;
+  return h('section', { class: 'card' },
+    h('h2', {}, 'Footswitch settings'),
+    h('div', { class: 'row' },
+      field('Jack on the side', select([[0, 'Expression pedal input'], [1, 'MIDI output (TRS cable)']], c.trs, (v) => { c.trs = v; changed(true); })),
+      field('Default MIDI channel', channelSelect(c.channel, (v) => { c.channel = v; changed(true); }), 'Used by the preset and simple modes. In Custom MIDI every message has its own.')));
+}
+
+function limitsCard() {
+  const li = (t) => h('li', {}, t);
+  return h('details', { class: 'card', id: 'limits' },
+    h('summary', {}, h('h2', {}, 'What can and cannot be changed')),
+    h('div', { class: 'cols' },
+      h('div', {}, h('h3', {}, 'You can change'), h('ul', {},
+        li('What the footswitch is: one of 12 modes.'),
+        li('In Custom MIDI: how each switch reacts (5 ways) and up to 16 messages for each moment: controllers, presets, notes.'),
+        li('Anything else as custom bytes, up to 127 per moment: pitch bend, start / stop, SysEx. They are sent exactly as written.'),
+        li('Up to 16 controllers for an expression pedal, each with its own range.'),
+        li('One key per switch in keyboard mode, from 34 keys.'),
+        li('The jack: pedal input or MIDI output. The default channel.'))),
+      h('div', {}, h('h3', {}, 'Fixed by the footswitch'), h('ul', {},
+        li('The LEDs, the display and its brightness, sleep and Bluetooth: there is no setting for them anywhere in its memory.'),
+        li('Timing: a hold counts after about a second, auto-repeat runs at about five a second.'),
+        li('Message kinds in the list: only controller, preset, note on, note off. Others need custom bytes.'),
+        li('Custom bytes replace the list for that moment: they cannot be mixed with it.'),
+        li('Keyboard mode has no modifiers (Ctrl, Shift) and no key combinations.'),
+        li('Pressing two switches together belongs to the footswitch itself (bank changes in the preset modes).')))));
 }
 
 function rawText() {
@@ -284,21 +399,30 @@ function rawText() {
 function rawCard() {
   return h('details', { class: 'card', id: 'raw', ontoggle: refreshBar },
     h('summary', {}, h('h2', {}, 'Raw memory'), h('span', { class: 'tag' }, `${P.SIZE} bytes`)),
-    h('p', { class: 'explain' }, 'The settings exactly as they will be stored, for the curious.'),
+    h('p', { class: 'explain' }, 'The settings exactly as they are stored, for the curious.'),
     h('pre', {}));
+}
+
+/** Offer the settings last seen in this browser when the footswitch comes up empty. */
+function blankBanner() {
+  if (!S.base || !isBlank(S.base) || S.dev?.io.demo) return null;
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(SNAPSHOT) || 'null'); } catch { /* ignore */ }
+  return h('section', { class: 'card alert' },
+    h('h2', {}, 'The footswitch has lost its settings'),
+    h('p', {}, 'Everything in it reads as empty. This firmware can blank itself. ', saved ? `This browser remembers its settings from ${new Date(saved.at).toLocaleString()}.` : 'Load a backup file with Restore if you have one.'),
+    saved && h('p', {}, h('button', { class: 'primary', onclick: () => { S.cfg = P.parseConfig(Uint8Array.from(P.parseHex(saved.raw))); changed(true); if (!autoApply()) apply(); } }, 'Put them back')));
 }
 
 function render() {
   const on = !!S.cfg;
   document.body.classList.toggle('connected', on);
-  $('status').textContent = on && S.dev ? `${S.dev.io.demo ? 'Demo device' : S.dev.io.label} · ${S.dev.name} · firmware ${S.dev.version}` : 'Not connected';
+  $('status').textContent = on && S.dev ? `${S.dev.io.demo ? 'Demo device' : 'Connected'} · firmware ${S.dev.version}` : 'Not connected';
   const open = Object.fromEntries([...document.querySelectorAll('#editors details')].map((d) => [d.id, /** @type {HTMLDetailsElement} */ (d).open]));
   const scroll = scrollY;
-  $('editors').replaceChildren(...(on ? [globalCard(), simpleCard(), advancedCard(), pedalCard(), keysCard(), rawCard()] : []));
-  // keep sections the user opened or closed as they were, unless the mode just put them in use
-  for (const d of document.querySelectorAll('#editors details')) {
-    if (d.id in open && !d.querySelector('.tag.on')) /** @type {HTMLDetailsElement} */ (d).open = open[d.id];
-  }
+  $('editors').replaceChildren(...(on ? [blankBanner(), modeCard(), editorCard()] : []).filter(Boolean));
+  $('more').replaceChildren(...(on ? [settingsCard(), limitsCard(), rawCard()] : []));
+  for (const d of document.querySelectorAll('#more details')) if (open[d.id]) /** @type {HTMLDetailsElement} */ (d).open = true;
   scrollTo(0, scroll);
   refreshBar();
 }
@@ -313,7 +437,7 @@ $('restore').onclick = () => $('file').click();
 $('file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restore(f); };
 $('clear').onclick = () => { $('log').replaceChildren(); $('logEmpty').hidden = false; };
 const auto = /** @type {HTMLInputElement} */ ($('auto'));
-auto.checked = localStorage.getItem('auto') === '1';
+auto.checked = localStorage.getItem('auto') !== '0';
 auto.onchange = () => { localStorage.setItem('auto', auto.checked ? '1' : '0'); if (auto.checked) apply(); };
 addEventListener('beforeunload', (e) => { if (pendingWrites().length) e.preventDefault(); });
 if (!navigator.requestMIDIAccess) $('nomidi').hidden = false;

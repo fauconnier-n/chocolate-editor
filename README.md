@@ -10,19 +10,17 @@ risk and make a backup first (one click).
 
 ## What it does
 
-- All 12 modes, the MIDI channel and the TRS jack role (expression pedal or TRS MIDI).
-- **Custom control**: a controller or transport command per switch, with latch, and the pedal's controller.
-- **Advanced custom**: up to 16 messages per bank and two banks per switch (program change, control change,
-  note on/off, or raw bytes such as SysEx), with the five trigger types.
-- **Expression pedal**: up to 16 controllers at once, each with its own range.
-- **Custom keyboard**: a key per switch.
-
-Beyond the vendor's apps:
-
-- Everything on one page; edits are staged and written together (or as you type, if you prefer).
-- Backup and restore the whole footswitch as a JSON file.
-- Copy a whole switch to another, duplicate and reorder messages.
-- A MIDI monitor showing what the footswitch actually sends.
+- Choose what the footswitch is: custom MIDI, simple controllers, preset switching, or a computer keyboard
+  (12 modes, named in plain words).
+- **Custom MIDI**: for each switch, pick how it reacts (tap, on/off, hold, tap or hold, auto-repeat) and
+  what it sends at each moment: up to 16 controllers, presets and notes, or any MIDI bytes (pitch bend,
+  start / stop, SysEx), which the vendor's apps present only as "SysEx".
+- Recipes for common setups, copy and paste between switches.
+- **Try it**: press a switch and read what the footswitch really sent.
+- Expression pedal: up to 16 controllers at once, each with its own range.
+- Backup and restore the whole footswitch as a file. The browser also remembers the last settings it saw
+  and offers them back if the footswitch comes up blank.
+- A page listing what can and cannot be changed (no setting exists for LEDs, display, sleep or Bluetooth).
 - A demo device to try the app without hardware.
 
 ## Requirements

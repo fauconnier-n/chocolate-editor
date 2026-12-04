@@ -64,10 +64,18 @@ written by the apps.
 **Advanced custom block** (161 bytes): one trigger byte, then bank A and bank B, each 16 messages of 5 bytes:
 enabled (0/1), channel (0–15), type, data 1, data 2.
 
-- Trigger: 0 each press (bank A), 1 presses alternate between A and B, 2 A on press and B on release,
-  3 A repeated while held, 4 A on a short press and B on a long one.
-- Type: 0 program change (data 1), 1 control change, 2 note on, 3 note off, 4 raw message. A raw message
-  occupies slot 0 alone and its bytes live in the raw message area of that switch and bank.
+- Trigger (behaviour measured on firmware 030):
+  - 0: bank A on every press.
+  - 1: presses alternate between bank A and bank B.
+  - 2: bank A on press, bank B on release.
+  - 3: the first message of bank A on press; if the switch stays down, after about 1.2 s the next
+    message of the bank is sent every 0.2 s or so, cycling through the bank, until release.
+  - 4: bank A for a short press, bank B once the switch has been held.
+- Type: 0 program change (data 1), 1 control change, 2 note on, 3 note off, 4 raw message. Other values
+  send garbage (a status byte below 0x80), so there are no hidden message kinds.
+- A raw message must be in slot 0 of its bank and replaces the list; its bytes live in the raw message
+  area of that switch and bank and are transmitted verbatim, without any framing added. `E0 00 50` comes
+  out as a pitch bend, `FA` as Start. Type 4 in another slot sends garbage.
 - For the expression pedal block, the type byte is the controller number and data 1 / data 2 are the two
   ends of the range.
 

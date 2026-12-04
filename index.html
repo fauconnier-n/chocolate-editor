@@ -15,9 +15,9 @@
     <div><h1>Chocolate Editor</h1><span id="status">Not connected</span></div>
   </div>
   <div class="bar when-on">
-    <label class="check" title="Write every change to the footswitch as you make it"><input type="checkbox" id="auto">Write as I edit</label>
+    <label class="check" title="Send every change to the footswitch as you make it, so you can press a switch and try it straight away"><input type="checkbox" id="auto">Save as I edit</label>
     <button id="revert">Undo changes</button>
-    <button id="apply" class="primary">Device is up to date</button>
+    <button id="apply" class="primary">Saved</button>
     <button id="backup" title="Save all settings to a file">Backup</button>
     <button id="restore" title="Load settings from a backup file">Restore</button>
     <input type="file" id="file" accept=".json,application/json" hidden>
@@ -34,20 +34,23 @@
     </p>
     <p id="nomidi" class="warn" hidden>This browser has no Web MIDI. Use Chrome, Edge or Opera (computer or Android). The demo still works.</p>
     <ul class="points">
-      <li>Every mode and setting of the vendor's apps, on one page.</li>
-      <li>Backup and restore the whole footswitch as a file.</li>
-      <li>Copy a switch to another, reorder and duplicate messages, raw MIDI bytes, live MIDI monitor.</li>
+      <li>Say in plain words what each switch does: tap, on/off, hold, tap-or-hold, auto-repeat.</li>
+      <li>Press a switch and see what it really sends.</li>
+      <li>Recipes, copy and paste between switches, backup and restore as a file.</li>
+      <li>Things the vendor's apps hide: pitch bend, start / stop and any other MIDI bytes.</li>
       <li>Nothing is installed or uploaded: the page talks to the footswitch directly.</li>
     </ul>
   </section>
 
   <div id="editors"></div>
 
-  <section class="card when-on">
-    <div class="bankhead"><h2>MIDI monitor</h2><span class="when">what the footswitch sends over USB, newest first</span><button id="clear">Clear</button></div>
-    <p id="logEmpty" class="explain">Press a switch to see its messages here. Keyboard and touch modes send no MIDI.</p>
-    <ul id="log"></ul>
+  <section class="card when-on monitor">
+    <div class="slothead"><h2>Try it</h2><button id="clear">Clear</button></div>
+    <p id="logEmpty" class="explain">Press a switch: what the footswitch sends over USB shows up here. (The keyboard modes send key presses, not MIDI, so nothing appears.)</p>
+    <ul id="log" aria-live="polite"></ul>
   </section>
+
+  <div id="more"></div>
 </main>
 
 <footer>
