@@ -108,4 +108,8 @@ test('gear profiles produce settings the device can store, and leave switch D al
     assert.ok(cfg.switches.slice(0, 3).every((s) => s.trigger === 0 && s.a.length && s.a.every((m) => m.ch === 5)));
     assert.deepEqual(P.parseConfig(P.serializeConfig(cfg, new Uint8Array(P.SIZE))), cfg, p.name);
   }
+  // Carvin V3M: a closed relay (127) switches the function off. A = both closed, B = CH1-2 open, C = CH3 open.
+  const cfg = P.defaultConfig();
+  PROFILES[0].apply(cfg);
+  assert.deepEqual(cfg.switches.slice(0, 3).map((s) => s.a.map((m) => [m.d1, m.d2])), [[[80, 127], [81, 127]], [[80, 127], [81, 0]], [[80, 0]]]);
 });
