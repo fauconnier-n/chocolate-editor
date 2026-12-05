@@ -86,7 +86,19 @@ export function parsePacket(b) {
   return { cmd: b[2], payload };
 }
 
-/** "FootCtrl_030" -> { name: "FootCtrl", version: "030" } */
+/**
+ * Cut the first whole packet out of a byte stream: Bluetooth delivers a packet in pieces.
+ * Returns null while the packet is incomplete. Bytes before the `00 59` header are dropped.
+ */
+export function takePacket(bytes) {
+  let i = 0;
+  while (i + 1 < bytes.length && !(bytes[i] === 0x00 && bytes[i + 1] === 0x59)) i++;
+  if (bytes.length - i < 7) return null;
+  const end = i + 7 + fromLe(bytes, i + 3, 3);
+  return bytes.length < end ? null : { packet: bytes.slice(i, end), rest: bytes.slice(end) };
+}
+
+/** "FootCtrl_030" ->{ name: "FootCtrl", version: "030" } */
 export function parseName(payload) {
   const end = payload.indexOf(0);
   const s = String.fromCharCode(...payload.slice(0, end < 0 ? payload.length : end));

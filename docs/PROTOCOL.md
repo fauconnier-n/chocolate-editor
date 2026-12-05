@@ -13,8 +13,11 @@ Packing: treat the packet as a stream of bits, least significant bit first, and 
 In code: shift each byte into an accumulator at the current bit count, and emit the low 7 bits while 7 or
 more are available; emit what is left at the end. Unpacking is the reverse (shift in 7, take out 8).
 
-**Bluetooth LE** (not implemented here, from the Android app): the same packets, raw and unpacked, written
-to characteristic `ae01` and notified on `ae02` of service `ae00`.
+**Bluetooth LE** (from the Android app; implemented in `js/transport.js`, not yet checked against a real
+unit): the same packets, raw and unpacked, written to characteristic `ae41` and notified on `ae42` of
+service `ae40` (16-bit UUIDs). The app writes a packet in pieces of 20 bytes; a reply arrives as a stream of
+notifications to be cut back into packets using the length field. Service `ae00` (`ae01` / `ae02`) is the
+chip vendor's firmware-update channel, not this protocol. The footswitch advertises as `FootCtrl`.
 
 ## Packets
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chocolate Editor</title>
-<meta name="description" content="Unofficial browser editor for the M-vave Chocolate MIDI footswitch. Works over USB, nothing to install.">
+<meta name="description" content="Unofficial browser editor for the M-vave Chocolate MIDI footswitch. Works over USB or Bluetooth, nothing to install.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/app.css">
 </head>
@@ -27,9 +27,10 @@
 <main>
   <section class="card hero when-off">
     <h2>Set up your M-vave Chocolate from the browser</h2>
-    <p>Plug the footswitch into this computer with a USB cable, switch it on, then connect. The browser asks for permission to use MIDI devices: that is how the settings travel.</p>
+    <p>Plug the footswitch into this computer with a USB cable, switch it on, then connect. The browser asks for permission to use MIDI devices: that is how the settings travel. Without a cable, connect over Bluetooth and pick “FootCtrl” in the list.</p>
     <p class="actions">
       <button id="connect" class="primary big">Connect over USB</button>
+      <button id="ble" class="big" hidden>Connect over Bluetooth</button>
       <button id="demo" class="big">Try with a demo device</button>
     </p>
     <p id="midiok" class="explain" hidden>On Windows the footswitch usually has to be switched off and on once after connecting. The page tells you when, and carries on by itself.</p>
@@ -38,6 +39,7 @@
       <li>Say in plain words what each switch does: tap, on/off, hold, tap-or-hold, auto-repeat.</li>
       <li>Press a switch and see what it really sends.</li>
       <li>Recipes, copy and paste between switches, backup and restore as a file.</li>
+      <li>Several named setups to switch between, and ready-made ones for some gear.</li>
       <li>Things the vendor's apps hide: pitch bend, start / stop and any other MIDI bytes.</li>
       <li>Nothing is installed or uploaded: the page talks to the footswitch directly.</li>
     </ul>
@@ -48,6 +50,7 @@
   <section class="card when-on monitor">
     <div class="slothead"><h2>Try it</h2><button id="clear">Clear</button></div>
     <p id="logEmpty" class="explain">Press a switch: what the footswitch sends over USB shows up here. (The keyboard modes send key presses, not MIDI, so nothing appears.)</p>
+    <p id="logBle" class="warn" hidden>Over Bluetooth this panel stays empty: the page only reaches the settings, not what the switches send. Use USB to see the messages.</p>
     <ul id="log" aria-live="polite"></ul>
   </section>
 

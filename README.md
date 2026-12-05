@@ -1,7 +1,7 @@
 # Chocolate Editor
 
 A browser editor for the **M-vave Chocolate** wireless MIDI footswitch. It replaces the vendor's CubeSuite
-apps: open the page, plug the footswitch in over USB, edit.
+apps: open the page, plug the footswitch in over USB (or connect over Bluetooth), edit.
 
 **<https://fauconnier-n.github.io/chocolate-editor/>**
 
@@ -16,6 +16,9 @@ risk and make a backup first (one click).
   what it sends at each moment: up to 16 controllers, presets and notes, or any MIDI bytes (pitch bend,
   start / stop, SysEx), which the vendor's apps present only as "SysEx".
 - Recipes for common setups, copy and paste between switches.
+- **Setups**: keep several complete settings under a name in the browser and switch between them. Ready-made
+  ones for some gear, first of all 3-channel switching of a Carvin V3M amp through a MIDI relay switcher.
+- **Bluetooth** (new, experimental): edit without a cable. “Try it” needs USB.
 - **Try it**: press a switch and read what the footswitch really sent.
 - Expression pedal: up to 16 controllers at once, each with its own range.
 - Backup and restore the whole footswitch as a file. The browser also remembers the last settings it saw
@@ -27,7 +30,7 @@ risk and make a backup first (one click).
 
 A browser with Web MIDI: Chrome, Edge or Opera, on a computer or on Android (USB OTG). The footswitch must
 be connected with a USB **data** cable, and no other program (CubeSuite, a DAW) should hold its MIDI port.
-Bluetooth is not supported yet.
+Bluetooth needs Web Bluetooth (Chrome or Edge) and has not been tested on as many machines as USB.
 
 **On Windows, expect to restart the footswitch once per browser session.** When Chrome first takes MIDI
 access, this firmware loses track of its settings until it is switched off and on (they are safe inside).

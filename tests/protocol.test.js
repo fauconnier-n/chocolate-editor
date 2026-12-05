@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as P from '../js/protocol.js';
+import { PROFILES } from '../js/data.js';
 
 test('7-bit packing round-trips and stays 7-bit', () => {
   const data = Uint8Array.from({ length: 300 }, (_, i) => (i * 37 + 200) & 0xff);
@@ -81,4 +82,30 @@ test('transfers that can wipe the device are refused', () => {
   assert.throws(() => P.writePacket(0, new Uint8Array(200)), RangeError);
   assert.throws(() => P.writePacket(P.SIZE - 2, [1, 2, 3]), RangeError);
   assert.ok(P.diffRanges(new Uint8Array(P.SIZE), new Uint8Array(P.SIZE).fill(1)).every((w) => w.data.length <= P.MAX_WRITE));
+});
+
+test('takePacket reassembles packets arriving in pieces (Bluetooth)', () => {
+  const a = P.readPacket(0, 13), b = P.namePacket();
+  const stream = Uint8Array.from([0x42, ...a, ...b]); // one stray byte, then two packets back to back
+  assert.equal(P.takePacket(stream.slice(0, 5)), null);
+  assert.equal(P.takePacket(stream.slice(0, a.length)), null); // last byte of the first packet still missing
+  const first = P.takePacket(stream);
+  assert.deepEqual(first.packet, a);
+  const second = P.takePacket(first.rest);
+  assert.deepEqual(second.packet, b);
+  assert.equal(second.rest.length, 0);
+});
+
+test('gear profiles produce settings the device can store, and leave switch D alone', () => {
+  for (const p of PROFILES) {
+    const cfg = P.defaultConfig();
+    cfg.channel = 5;
+    const d = structuredClone(cfg.switches[3]);
+    p.apply(cfg);
+    assert.equal(cfg.mode, 9);
+    assert.equal(cfg.trs, 1);
+    assert.deepEqual(cfg.switches[3], d);
+    assert.ok(cfg.switches.slice(0, 3).every((s) => s.trigger === 0 && s.a.length && s.a.every((m) => m.ch === 5)));
+    assert.deepEqual(P.parseConfig(P.serializeConfig(cfg, new Uint8Array(P.SIZE))), cfg, p.name);
+  }
 });

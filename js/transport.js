@@ -1,12 +1,15 @@
 // @ts-check
-// Talking to the device: Web MIDI (USB) or an in-memory demo device.
+// Talking to the device: Web MIDI (USB), Web Bluetooth, or an in-memory demo device.
 import * as P from './protocol.js';
 
 const TIMEOUT_MS = 2000;
 
 /** One request at a time: send a packet, wait for the reply packet. */
 export class Device {
-  /** @param {{send:(sysex:Uint8Array)=>void, close?:()=>void, label:string, demo?:boolean}} io */
+  /**
+   * `raw`: packets travel as they are (Bluetooth) instead of packed into a SysEx message (MIDI).
+   * @param {{send:(msg:Uint8Array)=>void|Promise<void>, close?:()=>void, label:string, demo?:boolean, raw?:boolean, ble?:boolean}} io
+   */
   constructor(io) {
     this.io = io;
     this.name = '';
@@ -15,16 +18,17 @@ export class Device {
     this.pending = null;
     this.queue = Promise.resolve();
   }
-  /** Feed a complete SysEx message received from the device. */
-  receive(sysex) {
-    const p = P.parsePacket(P.decode7(sysex));
+  /** Feed a complete message received from the device: a SysEx, or a bare packet when `io.raw`. */
+  receive(msg) {
+    const p = P.parsePacket(this.io.raw ? msg : P.decode7(msg));
     if (p && this.pending) { const done = this.pending; this.pending = null; done(p); }
   }
   request(pkt, timeout = TIMEOUT_MS) {
     const run = () => new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending = null; reject(new Error('The device did not answer.')); }, timeout);
+      const fail = (e) => { clearTimeout(timer); this.pending = null; reject(e); };
+      const timer = setTimeout(() => fail(new Error('The device did not answer.')), timeout);
       this.pending = (p) => { clearTimeout(timer); resolve(p); };
-      try { this.io.send(P.encode7(pkt)); } catch (e) { clearTimeout(timer); this.pending = null; reject(e); }
+      try { Promise.resolve(this.io.send(this.io.raw ? pkt : P.encode7(pkt))).catch(fail); } catch (e) { fail(e); }
     });
     const result = this.queue.then(run, run);
     this.queue = result.catch(() => {});
@@ -102,6 +106,54 @@ export async function connectMidi(onMidi, onLost, onPlugged) {
   }
   release();
   throw new Error('No Chocolate footswitch answered. Found: ' + outputs.map((o) => o.name).join(', ') + '. Close other apps using it (CubeSuite, a DAW) and try again.');
+}
+
+const BLE_SERVICE = 0xae40, BLE_WRITE = 0xae41, BLE_NOTIFY = 0xae42;
+/** Bytes per Bluetooth write: fits the smallest connection every BLE device accepts. */
+const BLE_CHUNK = 20;
+/** @type {any} */
+let bleDevice = null;
+
+/**
+ * Connect over Bluetooth LE: the same packets as USB, unpacked, on the vendor's configuration service.
+ * @param {()=>void} onLost called when the link drops (footswitch switched off or out of range)
+ * @param {boolean} again reconnect to the footswitch chosen last time instead of showing the browser's picker
+ */
+export async function connectBle(onLost, again = false) {
+  const bt = /** @type {any} */ (navigator).bluetooth;
+  if (!bt) throw new Error('This browser has no Web Bluetooth. Use Chrome or Edge.');
+  if (!again || !bleDevice) bleDevice = await bt.requestDevice({ filters: [{ namePrefix: 'FootCtrl' }, { services: [BLE_SERVICE] }], optionalServices: [BLE_SERVICE] });
+  const device = bleDevice;
+  const lost = () => { device.removeEventListener('gattserverdisconnected', lost); onLost(); };
+  const close = () => { device.removeEventListener('gattserverdisconnected', lost); device.gatt.disconnect(); };
+  try {
+    const gatt = await device.gatt.connect();
+    const service = await gatt.getPrimaryService(BLE_SERVICE);
+    const tx = await service.getCharacteristic(BLE_WRITE);
+    const rx = await service.getCharacteristic(BLE_NOTIFY);
+    let buf = new Uint8Array(0);
+    const dev = new Device({
+      label: device.name || 'Bluetooth', raw: true, ble: true, close,
+      async send(pkt) {
+        buf = new Uint8Array(0);
+        for (let i = 0; i < pkt.length; i += BLE_CHUNK) {
+          const part = pkt.slice(i, i + BLE_CHUNK);
+          await (tx.properties.write ? tx.writeValueWithResponse(part) : tx.writeValueWithoutResponse(part));
+        }
+      },
+    });
+    rx.addEventListener('characteristicvaluechanged', (e) => {
+      const v = e.target.value;
+      buf = Uint8Array.from([...buf, ...new Uint8Array(v.buffer, v.byteOffset, v.byteLength)]);
+      for (let t; (t = P.takePacket(buf));) { buf = t.rest; dev.receive(t.packet); }
+    });
+    await rx.startNotifications();
+    device.addEventListener('gattserverdisconnected', lost);
+    return await dev.identify();
+  } catch (e) {
+    close();
+    throw e;
+  }
 }
 
 /** A pretend device that keeps its settings in memory, to try the app without hardware. */
