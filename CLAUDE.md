@@ -4,6 +4,7 @@ Browser editor for the M-vave Chocolate footswitch. Plain HTML/CSS/ES modules, n
 
 ## Device safety (read first)
 - Never send the device a read longer than `MAX_READ` or a write longer than `MAX_WRITE` (`js/protocol.js`). Reading all 1858 bytes in one request blanks every setting on firmware 030. `readPacket` / `writePacket` refuse such sizes: do not loosen them.
+- Chrome on Windows blanks the footswitch's working memory the moment it takes MIDI access; flash is intact and a restart of the footswitch brings the settings back, unless something was written meanwhile. The app must keep treating a blank read as "restart needed" and must never write in that state (`S.blank` in `js/app.js`, details in `docs/PROTOCOL.md`).
 - Before any experiment on a real device, dump its settings to a file first, and restore it afterwards.
 - Only the plain Chocolate (`FootCtrl`) is supported. The Chocolate Plus (`FootCtrlPlus`) has another memory layout: the app must keep refusing it.
 - The protocol is documented in `docs/PROTOCOL.md`. Keep it in step with `js/protocol.js`.

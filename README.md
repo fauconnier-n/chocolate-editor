@@ -29,6 +29,10 @@ A browser with Web MIDI: Chrome, Edge or Opera, on a computer or on Android (USB
 be connected with a USB **data** cable, and no other program (CubeSuite, a DAW) should hold its MIDI port.
 Bluetooth is not supported yet.
 
+**On Windows, expect to restart the footswitch once per browser session.** When Chrome first takes MIDI
+access, this firmware loses track of its settings until it is switched off and on (they are safe inside).
+The page notices, refuses to save anything in that state, asks for the restart and reconnects by itself.
+
 ## Development
 
 No build step: the app is plain HTML, CSS and ES modules.

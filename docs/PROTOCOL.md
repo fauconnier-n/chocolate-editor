@@ -37,6 +37,21 @@ The region is always `04` (device settings); other regions are refused. A write 
 > answers correctly and then blanks every setting. The vendor app reads 1000. This editor reads 256 at a
 > time and writes at most 128.
 
+## The settings can read as blank
+
+The settings live in flash and in a working copy in RAM; reads and writes go to the working copy, and a
+write also stores the whole working copy in flash. Two things zero the working copy (a stray byte or two
+aside) while leaving flash alone:
+
+- reading too much at once (above), and
+- **Chrome on Windows taking MIDI access** (`navigator.requestMIDIAccess`), before the page sends anything.
+  Opening the same ports through WinMM or WinRT from a script does not do it, and neither does a re-plug
+  while Chrome already holds MIDI access. Seen on Windows 11 build 26300 with Chrome and firmware 030.
+
+Until the footswitch is switched off and on, it then behaves as if empty, and **any write makes the empty
+state permanent**. So: treat an all-zero read as "restart needed", never write in that state, and read
+again after the restart. This editor does exactly that.
+
 ## Settings memory (1858 bytes)
 
 | Offset | Size | Field |

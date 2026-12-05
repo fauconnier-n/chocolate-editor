@@ -139,3 +139,6 @@ select.cc { max-width: 190px; }
 .cur { font-size: 17px; color: var(--accent); }
 .tag.change { margin-left: auto; color: var(--text); }
 details[open] > summary .tag.change { display: none; }
+body.waiting .hero { display: none; }
+.alert details summary { cursor: pointer; color: var(--muted); }
+.alert ol { display: grid; gap: 4px; }
