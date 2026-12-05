@@ -61,6 +61,27 @@ export const RECIPES = [
   { name: 'Nothing (switch off)', make: () => ({ ...blank }) },
 ];
 
+/** An amp driven through a MIDI relay switcher: switches A, B, C pick a channel, D is left alone. */
+const ampChannels = (name, text, channels) => ({
+  name, text,
+  warn: `Use “${name}”?\n\nThis replaces switches A, B and C, selects Custom MIDI and turns the side jack into a MIDI output (no expression pedal). Switch D is kept.`,
+  apply(cfg) {
+    cfg.mode = 9;
+    cfg.trs = 1;
+    channels(cfg.channel).forEach((a, i) => { cfg.switches[i] = { ...blank, a }; });
+  },
+});
+const V3M = 'A, B, C select channel 1, 2, 3 directly. The amp has no MIDI: put a MIDI relay switcher between this footswitch’s side jack (TRS MIDI cable) and the amp’s FS22 jack (stereo jack, one relay for CH3, one for CH1-2), and set both Channel Select switches on the amp UP. ';
+/** Whole-footswitch setups for a given piece of gear. `apply(cfg)` changes the settings in place. */
+export const PROFILES = [
+  ampChannels('Carvin V3M, 3 channels (relay switcher with controllers)',
+    V3M + 'Controller 80 drives the CH3 relay and 81 the CH1-2 relay (127 closed, 0 open): change the numbers to the ones your switcher uses. If channels 1 and 2 come out swapped, swap 0 and 127 on controller 81.',
+    (ch) => [[cc(80, 0, ch), cc(81, 0, ch)], [cc(80, 0, ch), cc(81, 127, ch)], [cc(80, 127, ch)]]),
+  ampChannels('Carvin V3M, 3 channels (relay switcher with presets)',
+    V3M + 'For switchers that store a relay combination per preset: A, B, C send presets 0, 1, 2 (shown as 1, 2, 3 on most gear). Store on the switcher: preset 1 both relays open, preset 2 the CH1-2 relay closed, preset 3 the CH3 relay closed.',
+    (ch) => [0, 1, 2].map((n) => [{ ch, type: TYPE.PC, d1: n, d2: 0 }])),
+];
+
 /** Shortcuts offered in the custom bytes editor. `ch` true = the channel is added to the first byte. */
 export const RAW_SNIPPETS = [
   { name: 'Start', bytes: [0xfa] },

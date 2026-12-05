@@ -1,22 +1,23 @@
 // @ts-check
 import * as P from './protocol.js';
-import { connectMidi, connectDemo } from './transport.js';
+import { connectMidi, connectBle, connectDemo } from './transport.js';
 import {
-  MODES, MODE_GROUPS, TRIGGERS, MSG_TYPES, RECIPES, RAW_SNIPPETS, SIMPLE_SWITCH, SIMPLE_PEDAL, KEYS, CC_OPTIONS,
+  MODES, MODE_GROUPS, TRIGGERS, MSG_TYPES, RECIPES, PROFILES, RAW_SNIPPETS, SIMPLE_SWITCH, SIMPLE_PEDAL, KEYS, CC_OPTIONS,
   ccName, noteName, describeMidi, describeBytes,
 } from './data.js';
 
 const SW = ['A', 'B', 'C', 'D'];
 const PEDAL = 4;
 const SNAPSHOT = 'lastSettings';
+const SETUPS = 'setups';
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
 /**
  * `blank`: the footswitch answered with empty settings, which on this firmware nearly always means its working
  * memory was scrambled when the browser took MIDI access. Nothing may be written until a restart brings them back.
- * @type {{dev: import('./transport.js').Device|null, base: Uint8Array|null, cfg: any, sw: number, busy: boolean, blank: boolean, trustBlank: boolean, wanted: boolean}}
+ * @type {{dev: import('./transport.js').Device|null, base: Uint8Array|null, cfg: any, sw: number, busy: boolean, blank: boolean, trustBlank: boolean, wanted: boolean, via: 'usb'|'ble'|'demo'}}
  */
-const S = { dev: null, base: null, cfg: null, sw: 0, busy: false, blank: false, trustBlank: false, wanted: false };
+const S = { dev: null, base: null, cfg: null, sw: 0, busy: false, blank: false, trustBlank: false, wanted: false, via: 'usb' };
 let clipboard = null;
 
 // ---------- tiny DOM helpers ----------
@@ -108,11 +109,14 @@ async function apply() {
   }
 }
 
-async function connect(demo, quiet = false) {
+/** `quiet`: a reconnection attempt made by the page itself: no error message, no Bluetooth picker. */
+async function connect(via, quiet = false) {
+  const demo = via === 'demo';
   try {
     S.dev?.close();
+    S.via = via;
     S.wanted = !demo;
-    S.dev = demo ? await connectDemo() : await connectMidi(logMidi, disconnected, plugged);
+    S.dev = demo ? await connectDemo() : via === 'ble' ? await connectBle(disconnected, quiet) : await connectMidi(logMidi, disconnected, plugged);
     if (!/^FootCtrl$/i.test(S.dev.name)) {
       const name = S.dev.name;
       S.dev.close(); S.dev = null;
@@ -125,7 +129,8 @@ async function connect(demo, quiet = false) {
     render();
   } catch (e) {
     S.dev = null;
-    if (!quiet) toast(String(e.message || e), 'err');
+    // NotFoundError: the Bluetooth picker was closed without choosing
+    if (!quiet && e.name !== 'NotFoundError') toast(String(e.message || e), 'err');
     render();
   }
 }
@@ -133,7 +138,8 @@ function disconnected() {
   const waiting = S.blank;
   S.dev = null; S.base = null; S.cfg = null;
   render();
-  if (!waiting) toast('Footswitch disconnected. Plug it back in and this page reconnects.', 'err');
+  if (!waiting) toast(S.via === 'ble' ? 'Bluetooth link lost. This page tries to reconnect.' : 'Footswitch disconnected. Plug it back in and this page reconnects.', 'err');
+  if (S.via === 'ble') plugged(); // nothing announces a Bluetooth device coming back: try by ourselves
 }
 /** A MIDI device appeared: give the footswitch a moment to start, then connect by ourselves. */
 let plugTimer = 0;
@@ -142,7 +148,7 @@ function plugged() {
   let tries = 0;
   const attempt = async () => {
     if (S.dev || !S.wanted) return;
-    await connect(false, true);
+    await connect(S.via, true);
     if (!S.dev && ++tries < 6) plugTimer = setTimeout(attempt, 1500);
   };
   plugTimer = setTimeout(attempt, 1500);
@@ -412,6 +418,40 @@ function limitsCard() {
         li('Pressing two switches together belongs to the footswitch itself (bank changes in the preset modes).')))));
 }
 
+// ---------- setups: ready-made for some gear, and the user's own, kept in this browser ----------
+function setupsCard() {
+  /** @type {{name:string, at:number, raw:string}[]} */
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(SETUPS) || '[]'); } catch { /* ignore */ }
+  const store = (l) => { localStorage.setItem(SETUPS, JSON.stringify(l)); render(); };
+  const name = /** @type {HTMLInputElement} */ (h('input', { type: 'text', maxlength: 40, placeholder: 'Name, for example “Covers band”', 'aria-label': 'Name of the setup' }));
+  const save = () => {
+    const n = name.value.trim();
+    if (!n) return name.focus();
+    store([...list.filter((s) => s.name !== n), { name: n, at: Date.now(), raw: P.hex(P.serializeConfig(S.cfg, S.base)) }]);
+    toast(`“${n}” saved in this browser`, 'ok');
+  };
+  const load = (s) => {
+    const mem = Uint8Array.from(P.parseHex(s.raw));
+    if (mem.length !== P.SIZE) return toast('This setup is damaged.', 'err');
+    S.cfg = P.parseConfig(mem);
+    changed(true);
+    toast(`“${s.name}” loaded`, 'ok');
+  };
+  const line = (title, text, ...buttons) => h('li', { class: 'row spread' }, h('div', { class: 'grow' }, h('b', {}, title), h('p', { class: 'explain' }, text)), h('div', { class: 'row tight' }, buttons));
+  return h('details', { class: 'card', id: 'setups' },
+    h('summary', {}, h('h2', {}, 'Setups'), h('span', { class: 'tag' }, list.length ? `${list.length} saved` : 'save and recall')),
+    h('h3', {}, 'Your setups'),
+    h('p', { class: 'explain' }, 'Keep several complete settings, one per band or rig, and switch between them. They stay in this browser; use Backup for a file.'),
+    h('ul', { class: 'setups' }, list.map((s) => line(s.name, `Saved ${new Date(s.at).toLocaleString()}`,
+      h('button', { onclick: () => load(s) }, 'Load'),
+      h('button', { class: 'del', onclick: () => { if (confirm(`Delete the setup “${s.name}”?`)) store(list.filter((x) => x !== s)); } }, 'Delete')))),
+    h('div', { class: 'row tight' }, name, h('button', { onclick: save }, 'Save the current settings')),
+    h('h3', {}, 'Ready-made for your gear'),
+    h('ul', { class: 'setups' }, PROFILES.map((p) => line(p.name, p.text,
+      h('button', { onclick: () => { if (!confirm(p.warn)) return; p.apply(S.cfg); S.sw = 0; changed(true); toast('Done. Check switches A, B and C above.', 'ok'); } }, 'Use')))));
+}
+
 function rawText() {
   const mem = P.serializeConfig(S.cfg, S.base);
   const lines = [];
@@ -437,7 +477,7 @@ function blankCard() {
     h('h2', {}, S.dev ? 'Switch the footswitch off and on' : 'Waiting for the footswitch to come back…'),
     h('p', {}, 'Your settings are safe. When the browser first takes hold of the footswitch, this firmware loses track of them until it restarts, so right now it shows up empty. Nothing can be saved in this state, on purpose: saving now is what would really erase them.'),
     h('ol', { class: 'points' },
-      h('li', {}, 'Leave the USB cable in and this page open.'),
+      h('li', {}, 'Leave this page open (and the USB cable in, if you use one).'),
       h('li', {}, 'Switch the footswitch off, then on again.'),
       h('li', {}, 'This page reconnects by itself a few seconds later.')),
     h('details', {}, h('summary', {}, 'Still empty after a restart?'),
@@ -450,21 +490,24 @@ function blankCard() {
 function render() {
   const on = !!S.cfg;
   document.body.classList.toggle('connected', on);
-  $('status').textContent = on && S.dev ? `${S.dev.io.demo ? 'Demo device' : 'Connected'} · firmware ${S.dev.version}` : 'Not connected';
-  const open = Object.fromEntries([...document.querySelectorAll('#editors details')].map((d) => [d.id, /** @type {HTMLDetailsElement} */ (d).open]));
+  $('status').textContent = on && S.dev ? `${S.dev.io.demo ? 'Demo device' : S.dev.io.ble ? 'Connected over Bluetooth' : 'Connected'} · firmware ${S.dev.version}` : 'Not connected';
+  const open = Object.fromEntries([...document.querySelectorAll('#more details')].map((d) => [d.id, /** @type {HTMLDetailsElement} */ (d).open]));
   const scroll = scrollY;
   const waiting = !on && S.blank;
   document.body.classList.toggle('waiting', waiting);
   $('editors').replaceChildren(...(on ? [modeCard(), editorCard()] : waiting ? [blankCard()] : []).filter(Boolean));
-  $('more').replaceChildren(...(on ? [settingsCard(), limitsCard(), rawCard()] : []));
+  $('more').replaceChildren(...(on ? [settingsCard(), setupsCard(), limitsCard(), rawCard()] : []));
   for (const d of document.querySelectorAll('#more details')) if (open[d.id]) /** @type {HTMLDetailsElement} */ (d).open = true;
+  $('logBle').hidden = !S.dev?.io.ble;
   scrollTo(0, scroll);
   refreshBar();
 }
 
 // ---------- wiring ----------
-$('connect').onclick = () => connect(false);
-$('demo').onclick = () => connect(true);
+$('connect').onclick = () => connect('usb');
+$('ble').onclick = () => connect('ble');
+$('ble').hidden = !('bluetooth' in navigator);
+$('demo').onclick = () => connect('demo');
 $('apply').onclick = apply;
 $('revert').onclick = () => { S.cfg = P.parseConfig(/** @type {Uint8Array} */ (S.base)); render(); };
 $('backup').onclick = backup;
@@ -478,4 +521,4 @@ addEventListener('beforeunload', (e) => { if (pendingWrites().length) e.preventD
 if (!navigator.requestMIDIAccess) $('nomidi').hidden = false;
 $('midiok').hidden = !navigator.requestMIDIAccess;
 render();
-if (new URLSearchParams(location.search).has('demo')) connect(true);
+if (new URLSearchParams(location.search).has('demo')) connect('demo');
