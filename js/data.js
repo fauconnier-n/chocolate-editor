@@ -72,13 +72,15 @@ const ampChannels = (name, text, channels) => ({
   },
 });
 const V3M = 'A, B, C select channel 1, 2, 3 directly. The amp has no MIDI: put a MIDI relay switcher between this footswitch’s side jack (TRS MIDI cable) and the amp’s FS22 jack (stereo jack, one relay for CH3, one for CH1-2), and set both Channel Select switches on the amp UP. ';
+// On the V3M a closed contact turns the function OFF (Carvin's footswitch has an LED across each switch):
+// channel 1 = both closed, channel 2 = CH3 closed and CH1-2 open, channel 3 = CH3 open.
 /** Whole-footswitch setups for a given piece of gear. `apply(cfg)` changes the settings in place. */
 export const PROFILES = [
   ampChannels('Carvin V3M, 3 channels (relay switcher with controllers)',
-    V3M + 'Controller 80 drives the CH3 relay and 81 the CH1-2 relay (127 closed, 0 open): change the numbers to the ones your switcher uses. If channels 1 and 2 come out swapped, swap 0 and 127 on controller 81.',
-    (ch) => [[cc(80, 0, ch), cc(81, 0, ch)], [cc(80, 0, ch), cc(81, 127, ch)], [cc(80, 127, ch)]]),
+    V3M + 'Controller 80 drives the CH3 relay and 81 the CH1-2 relay (127 closed, 0 open): change the numbers to the ones your switcher uses. On this amp a closed contact switches the function off, so channel 1 closes both relays. If you get channel 3 on A, your switcher works the other way round: swap 0 and 127 everywhere.',
+    (ch) => [[cc(80, 127, ch), cc(81, 127, ch)], [cc(80, 127, ch), cc(81, 0, ch)], [cc(80, 0, ch)]]),
   ampChannels('Carvin V3M, 3 channels (relay switcher with presets)',
-    V3M + 'For switchers that store a relay combination per preset: A, B, C send presets 0, 1, 2 (shown as 1, 2, 3 on most gear). Store on the switcher: preset 1 both relays open, preset 2 the CH1-2 relay closed, preset 3 the CH3 relay closed.',
+    V3M + 'For switchers that store a relay combination per preset: A, B, C send presets 0, 1, 2 (shown as 1, 2, 3 on most gear). Store on the switcher: preset 1 both relays closed, preset 2 the CH3 relay closed and the CH1-2 relay open, preset 3 the CH3 relay open (on this amp a closed contact switches the function off).',
     (ch) => [0, 1, 2].map((n) => [{ ch, type: TYPE.PC, d1: n, d2: 0 }])),
 ];
 
