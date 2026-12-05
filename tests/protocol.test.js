@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as P from '../js/protocol.js';
-import { PROFILES } from '../js/data.js';
 
 test('7-bit packing round-trips and stays 7-bit', () => {
   const data = Uint8Array.from({ length: 300 }, (_, i) => (i * 37 + 200) & 0xff);
@@ -94,22 +93,4 @@ test('takePacket reassembles packets arriving in pieces (Bluetooth)', () => {
   const second = P.takePacket(first.rest);
   assert.deepEqual(second.packet, b);
   assert.equal(second.rest.length, 0);
-});
-
-test('gear profiles produce settings the device can store, and leave switch D alone', () => {
-  for (const p of PROFILES) {
-    const cfg = P.defaultConfig();
-    cfg.channel = 5;
-    const d = structuredClone(cfg.switches[3]);
-    p.apply(cfg);
-    assert.equal(cfg.mode, 9);
-    assert.equal(cfg.trs, 1);
-    assert.deepEqual(cfg.switches[3], d);
-    assert.ok(cfg.switches.slice(0, 3).every((s) => s.trigger === 0 && s.a.length && s.a.every((m) => m.ch === 5)));
-    assert.deepEqual(P.parseConfig(P.serializeConfig(cfg, new Uint8Array(P.SIZE))), cfg, p.name);
-  }
-  // Carvin V3M: a closed relay (127) switches the function off. A = both closed, B = CH1-2 open, C = CH3 open.
-  const cfg = P.defaultConfig();
-  PROFILES[0].apply(cfg);
-  assert.deepEqual(cfg.switches.slice(0, 3).map((s) => s.a.map((m) => [m.d1, m.d2])), [[[80, 127], [81, 127]], [[80, 127], [81, 0]], [[80, 0]]]);
 });

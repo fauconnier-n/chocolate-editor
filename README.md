@@ -16,8 +16,7 @@ risk and make a backup first (one click).
   what it sends at each moment: up to 16 controllers, presets and notes, or any MIDI bytes (pitch bend,
   start / stop, SysEx), which the vendor's apps present only as "SysEx".
 - Recipes for common setups, copy and paste between switches.
-- **Setups**: keep several complete settings under a name in the browser and switch between them. Ready-made
-  ones for some gear, first of all 3-channel switching of a Carvin V3M amp through a MIDI relay switcher.
+- **Setups**: keep several complete settings under a name in the browser and switch between them.
 - **Bluetooth** (new, experimental): edit without a cable. “Try it” needs USB.
 - **Try it**: press a switch and read what the footswitch really sent.
 - Expression pedal: up to 16 controllers at once, each with its own range.
