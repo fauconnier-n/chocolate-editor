@@ -55,19 +55,30 @@ export class Device {
   close() { this.io.close?.(); }
 }
 
+/** @type {any} */
+let access = null;
+
 /**
  * Find the footswitch among the MIDI ports and return a connected Device.
  * @param {(data:Uint8Array)=>void} onMidi called for every ordinary (non-SysEx) message it sends
- * @param {()=>void} onLost called when the device is unplugged
+ * @param {()=>void} onLost called when the device is unplugged or switched off
+ * @param {()=>void} onPlugged called when a MIDI device appears while none is connected
  */
-export async function connectMidi(onMidi, onLost) {
+export async function connectMidi(onMidi, onLost, onPlugged) {
   if (!navigator.requestMIDIAccess) throw new Error('This browser has no Web MIDI. Use Chrome, Edge or Opera on a computer or Android.');
-  const access = await navigator.requestMIDIAccess({ sysex: true });
-  const inputs = [...access.inputs.values()];
-  const outputs = [...access.outputs.values()];
-  if (!outputs.length || !inputs.length) throw new Error('No MIDI device found. Plug the footswitch in with a USB data cable and switch it on.');
+  access ??= await navigator.requestMIDIAccess({ sysex: true });
   /** @type {Device|null} */
   let target = null;
+  let found = '';
+  let release = () => {};
+  access.onstatechange = (e) => {
+    const port = e.port;
+    if (found && port.id === found && port.state === 'disconnected') { found = ''; release(); onLost(); }
+    else if (!found && port.type === 'output' && port.state === 'connected') onPlugged();
+  };
+  const inputs = [...access.inputs.values()];
+  const outputs = [...access.outputs.values()];
+  if (!outputs.length || !inputs.length) throw new Error('No MIDI device found. Plug the footswitch in with a USB data cable and switch it on: this page will pick it up.');
   let buf = [];
   const onMessage = (e) => {
     const d = e.data;
@@ -79,16 +90,13 @@ export async function connectMidi(onMidi, onLost) {
   };
   // the property (not addEventListener) is what reliably opens an input port in every browser
   for (const i of inputs) { i.onmidimessage = onMessage; await i.open().catch(() => {}); }
-  const release = () => { for (const i of inputs) i.onmidimessage = null; };
+  release = () => { for (const i of inputs) i.onmidimessage = null; };
   for (const out of outputs) {
-    const dev = new Device({ send: (m) => out.send(m), close: release, label: out.name || 'MIDI' });
+    const dev = new Device({ send: (m) => out.send(m), close: () => { found = ''; release(); }, label: out.name || 'MIDI' });
     target = dev;
     try {
       await dev.identify(600);
-      access.addEventListener('statechange', (e) => {
-        const port = /** @type {any} */ (e).port;
-        if (port.id === out.id && port.state === 'disconnected') { release(); onLost(); }
-      });
+      found = out.id;
       return dev;
     } catch { /* not this port */ }
   }
