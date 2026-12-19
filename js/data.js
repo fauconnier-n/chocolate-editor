@@ -61,6 +61,20 @@ export const RECIPES = [
   { name: 'Nothing (switch off)', make: () => ({ ...blank }) },
 ];
 
+/** Whole-footswitch setups for a given use. `apply(cfg)` changes the settings in place. */
+export const PROFILES = [
+  {
+    name: 'Ableton Live, hands-free recording',
+    text: 'A record, B stop, C metronome, D loop: each switch sends its own note and Live decides what they do. In Live: 1. Preferences > Link, Tempo & MIDI: on the FootCtrl input, Remote on, Track off. 2. Press Ctrl+M (Cmd+M on a Mac), click Arrangement Record, press A; then the same for Stop and B, Metronome and C, Loop and D; press Ctrl+M again. 3. Arm the guitar track and set a 1 bar count-in (menu next to the metronome). With the loop on, each pass is kept as a take. Use a USB cable and close this page before opening Live.',
+    warn: 'Use “Ableton Live, hands-free recording”?\n\nThis replaces switches A, B, C and D and selects Custom MIDI.',
+    apply(cfg) {
+      cfg.mode = 9;
+      // Notes, not controllers: Live toggles a mapped button on every note on. Note off on release so no note hangs.
+      cfg.switches = [60, 61, 62, 63].map((d1) => ({ ...blank, trigger: 2, a: [{ ch: cfg.channel, type: TYPE.NOTE_ON, d1, d2: 127 }], b: [{ ch: cfg.channel, type: TYPE.NOTE_OFF, d1, d2: 0 }] }));
+    },
+  },
+];
+
 /** Shortcuts offered in the custom bytes editor. `ch` true = the channel is added to the first byte. */
 export const RAW_SNIPPETS = [
   { name: 'Start', bytes: [0xfa] },
