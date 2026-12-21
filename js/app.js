@@ -2,7 +2,7 @@
 import * as P from './protocol.js';
 import { connectMidi, connectBle, connectDemo } from './transport.js';
 import {
-  MODES, MODE_GROUPS, TRIGGERS, MSG_TYPES, RECIPES, RAW_SNIPPETS, SIMPLE_SWITCH, SIMPLE_PEDAL, KEYS, CC_OPTIONS,
+  MODES, MODE_GROUPS, TRIGGERS, MSG_TYPES, RECIPES, PROFILES, RAW_SNIPPETS, SIMPLE_SWITCH, SIMPLE_PEDAL, KEYS, CC_OPTIONS,
   ccName, noteName, describeMidi, describeBytes,
 } from './data.js';
 
@@ -418,7 +418,7 @@ function limitsCard() {
         li('Pressing two switches together belongs to the footswitch itself (bank changes in the preset modes).')))));
 }
 
-// ---------- setups: the user's own, kept in this browser ----------
+// ---------- setups: ready-made ones, and the user's own, kept in this browser ----------
 function setupsCard() {
   /** @type {{name:string, at:number, raw:string}[]} */
   let list = [];
@@ -446,7 +446,10 @@ function setupsCard() {
     h('ul', { class: 'setups' }, list.map((s) => line(s.name, `Saved ${new Date(s.at).toLocaleString()}`,
       h('button', { onclick: () => load(s) }, 'Load'),
       h('button', { class: 'del', onclick: () => { if (confirm(`Delete the setup “${s.name}”?`)) store(list.filter((x) => x !== s)); } }, 'Delete')))),
-    h('div', { class: 'row tight' }, name, h('button', { onclick: save }, 'Save the current settings')));
+    h('div', { class: 'row tight' }, name, h('button', { onclick: save }, 'Save the current settings')),
+    h('h3', {}, 'Ready-made'),
+    h('ul', { class: 'setups' }, PROFILES.map((p) => line(p.name, p.text,
+      h('button', { onclick: () => { if (!confirm(p.warn)) return; p.apply(S.cfg); S.sw = 0; changed(true); toast('Done. Check the switches above.', 'ok'); } }, 'Use')))));
 }
 
 function rawText() {

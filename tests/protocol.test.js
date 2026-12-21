@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as P from '../js/protocol.js';
+import { PROFILES } from '../js/data.js';
 
 test('7-bit packing round-trips and stays 7-bit', () => {
   const data = Uint8Array.from({ length: 300 }, (_, i) => (i * 37 + 200) & 0xff);
@@ -93,4 +94,15 @@ test('takePacket reassembles packets arriving in pieces (Bluetooth)', () => {
   const second = P.takePacket(first.rest);
   assert.deepEqual(second.packet, b);
   assert.equal(second.rest.length, 0);
+});
+
+test('ready-made setups produce settings the device can store', () => {
+  for (const p of PROFILES) {
+    const cfg = P.defaultConfig();
+    cfg.channel = 5;
+    p.apply(cfg);
+    assert.equal(cfg.mode, 9);
+    assert.ok(cfg.switches.length === 4 && cfg.switches.every((s) => [...s.a, ...s.b].every((m) => m.ch === 5)));
+    assert.deepEqual(P.parseConfig(P.serializeConfig(cfg, new Uint8Array(P.SIZE))), cfg, p.name);
+  }
 });
